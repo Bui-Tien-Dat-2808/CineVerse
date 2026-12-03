@@ -14,17 +14,16 @@ interface ErrorBoundaryProps {
 
 interface ErrorBoundaryState {
   hasError: boolean
-  error: Error | null
 }
 
 class ErrorBoundary extends Component<ErrorBoundaryProps, ErrorBoundaryState> {
   constructor(props: ErrorBoundaryProps) {
     super(props)
-    this.state = { hasError: false, error: null }
+    this.state = { hasError: false }
   }
 
-  static getDerivedStateFromError(error: Error): ErrorBoundaryState {
-    return { hasError: true, error }
+  static getDerivedStateFromError(_error: Error): ErrorBoundaryState {
+    return { hasError: true }
   }
 
   componentDidCatch(error: Error, errorInfo: ErrorInfo) {
@@ -43,11 +42,6 @@ class ErrorBoundary extends Component<ErrorBoundaryProps, ErrorBoundaryState> {
             <p className="text-xs text-slate-400 leading-relaxed">
               Hệ thống đã ghi nhận sự cố. Vui lòng nhấn nút bên dưới để tải lại trang hoặc quay lại trang chủ.
             </p>
-            {this.state.error?.message && (
-              <div className="p-3 rounded-lg bg-black/40 border border-white/5 text-[11px] font-mono-data text-rose-400 text-left overflow-x-auto">
-                {this.state.error.message}
-              </div>
-            )}
             <div className="flex items-center gap-3 pt-2">
               <button
                 type="button"
@@ -58,13 +52,10 @@ class ErrorBoundary extends Component<ErrorBoundaryProps, ErrorBoundaryState> {
               </button>
               <button
                 type="button"
-                onClick={() => {
-                  this.setState({ hasError: false, error: null })
-                  window.location.href = '/admin?tab=rooms'
-                }}
+                onClick={() => window.location.assign('/')}
                 className="py-2.5 px-4 bg-white/5 hover:bg-white/10 text-white font-medium text-xs rounded-xl border border-white/10 cursor-pointer transition-colors"
               >
-                Thử lại
+                Về trang chủ
               </button>
             </div>
           </div>

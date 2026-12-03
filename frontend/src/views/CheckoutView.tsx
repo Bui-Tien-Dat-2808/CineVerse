@@ -1,6 +1,7 @@
 import { useState, useEffect, useCallback } from 'react'
 import { useNavigate, useParams } from 'react-router-dom'
 import { useQueryClient } from '@tanstack/react-query'
+import { isAxiosError } from 'axios'
 import {
   ArrowLeft,
   Clock,
@@ -27,6 +28,58 @@ import {
 } from '../components/features/checkout/CheckoutComponents'
 import VoucherSelectorModal, { type AppliedVoucherItem } from '../components/features/vouchers/VoucherSelectorModal'
 import ConcessionSelectorModal from '../components/features/concessions/ConcessionSelectorModal'
+
+type CheckoutRequestStage = 'reservation' | 'payment'
+
+const RESERVATION_FAILURE_MESSAGE =
+  'Không thể xác nhận kết quả đặt vé. Vui lòng kiểm tra mục Vé của tôi trước khi thử lại.'
+const PAYMENT_FAILURE_MESSAGE =
+  'Đơn đặt vé đã được tạo nhưng chưa thể khởi tạo thanh toán. Vui lòng vào mục Vé của tôi để kiểm tra và tiếp tục thanh toán.'
+
+interface CheckoutApiErrorResponse {
+  error_code?: string
+}
+
+function getCheckoutErrorCode(error: unknown): string | undefined {
+  if (!isAxiosError<CheckoutApiErrorResponse>(error)) return undefined
+
+  const responseCode = error.response?.data?.error_code
+  if (typeof responseCode === 'string') return responseCode
+
+  const headerCode = error.response?.headers['x-error-code']
+  return typeof headerCode === 'string' ? headerCode : undefined
+}
+
+function getCheckoutErrorMessage(error: unknown, stage: CheckoutRequestStage): string {
+  if (stage === 'payment') {
+    const status = isAxiosError(error) ? error.response?.status : undefined
+    if (status === 400) {
+      return 'Đơn đặt vé không còn ở trạng thái chờ thanh toán. Vui lòng kiểm tra mục Vé của tôi.'
+    }
+    if (status === 403) {
+      return 'Không thể thanh toán đơn đặt vé này bằng tài khoản hiện tại. Vui lòng kiểm tra mục Vé của tôi.'
+    }
+    if (status === 404) {
+      return 'Không tìm thấy đơn đặt vé để tạo thanh toán. Vui lòng kiểm tra mục Vé của tôi.'
+    }
+    return PAYMENT_FAILURE_MESSAGE
+  }
+
+  switch (getCheckoutErrorCode(error)) {
+    case 'QUEUE_TOKEN_EXPIRED':
+      return 'Phiên xếp hàng đã hết hạn. Vui lòng quay lại chọn suất chiếu và vào phòng chờ lại.'
+    case 'SEAT_UNAVAILABLE':
+      return 'Một hoặc nhiều ghế đã được đặt hoặc giữ. Vui lòng quay lại sơ đồ ghế và chọn ghế khác.'
+    case 'SHOWTIME_PAST':
+      return 'Suất chiếu này không còn khả dụng. Vui lòng quay lại chọn suất chiếu khác.'
+    case 'NOT_FOUND':
+      return 'Không tìm thấy suất chiếu hoặc một số ghế đã chọn. Vui lòng quay lại kiểm tra lựa chọn.'
+    case 'VALIDATION_ERROR':
+      return 'Thông tin đặt vé không hợp lệ. Vui lòng kiểm tra lựa chọn và thử lại.'
+    default:
+      return RESERVATION_FAILURE_MESSAGE
+  }
+}
 
 export default function CheckoutView() {
   const { id } = useParams<{ id: string }>()
@@ -270,6 +323,7 @@ export default function CheckoutView() {
       return
     }
 
+    let requestStage: CheckoutRequestStage = 'reservation'
     try {
       let seatIds: number[] = []
       if (seatMap && seatMap.seats) {
@@ -320,28 +374,19 @@ export default function CheckoutView() {
         }
 
         // Call VNPay payment link creator & redirect browser
+        requestStage = 'payment'
         const paymentRes = await createPaymentUrlAPI(res.id)
         if (paymentRes && paymentRes.payment_url) {
           window.location.href = paymentRes.payment_url
         } else {
-          setErrorMsg('Không thể khởi tạo cổng thanh toán VNPay. Vui lòng thử lại.')
+          setErrorMsg(PAYMENT_FAILURE_MESSAGE)
         }
       } else {
         setErrorMsg('Không tìm thấy thông tin suất chiếu. Vui lòng thử lại.')
       }
-    } catch (err: any) {
-      const rawDetail = err.response?.data?.detail
-      let message = 'Đã xảy ra lỗi khi tạo đơn đặt vé. Vui lòng thử lại.'
-      if (typeof rawDetail === 'string') {
-        message = rawDetail
-      } else if (Array.isArray(rawDetail)) {
-        message = rawDetail.map((d: any) => d.msg || JSON.stringify(d)).join('; ')
-      } else if (rawDetail && typeof rawDetail === 'object') {
-        message = rawDetail.message || JSON.stringify(rawDetail)
-      } else if (err.message) {
-        message = err.message
-      }
-      setErrorMsg(message)
+    } catch (err: unknown) {
+      console.error('Failed to create reservation or start payment:', err)
+      setErrorMsg(getCheckoutErrorMessage(err, requestStage))
     }
   }
 
